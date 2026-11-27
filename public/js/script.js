@@ -38,6 +38,7 @@ async function loadData() {
 const titles = {
   dashboard: ['Dashboard', 'Visão geral da oficina'],
   clients: ['Clientes', 'Gerencie os clientes cadastrados na oficina.'],
+  orders: ['Ordens de serviço', 'Acompanhe os serviços e orçamentos da oficina.'],
   vehicles: ['Veículos', 'Gerencie os veículos cadastrados na oficina.'],
 };
 
@@ -929,6 +930,11 @@ function render() {
   notice.hidden = dataStatus !== 'offline';
   notice.innerHTML = '<span>Banco de dados indisponível.</span><button type="button" id="retry-data">Tentar novamente</button>';
 
+  if (route === 'orders') {
+    renderOrders();
+    return;
+  }
+
   if (route === 'dashboard') {
     renderDashboard();
     return;
@@ -1014,8 +1020,10 @@ window.addEventListener('hashchange', () => {
   render();
 });
 
-render();
-refreshDashboard();
+window.addEventListener('DOMContentLoaded', () => {
+  render();
+  refreshDashboard();
+});
 apiRequest('/data/vehicleYearMinimums.json')
   .then((catalog) => { vehicleYearMinimums = catalog; })
   .catch(() => showToast('Não foi possível carregar o catálogo de veículos.', 'error'));

@@ -11,7 +11,8 @@
     "test": "vitest run",
     "test:unit": "vitest run src/tests/unit",
     "test:integration": "vitest run src/tests/integration",
-    "test:coverage": "vitest run --coverage"
+    "test:coverage": "vitest run --coverage",
+    "test:supabase": "npm run build && node --test scripts/supabase.test.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.117.2",

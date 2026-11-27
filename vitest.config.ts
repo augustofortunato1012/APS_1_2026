@@ -2,6 +2,7 @@
 
 export default defineConfig({
   test: {
+    include: ['src/tests/**/*.test.ts'],
     env: { AUTOSERVICE_TEST_MEMORY: '1' },
     coverage: {
       provider: 'v8',

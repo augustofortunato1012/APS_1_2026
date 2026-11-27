@@ -44,7 +44,7 @@ As três tabelas têm chave primária UUID e carimbos `created_at` e `updated_at
 | `src/tests/unit` | Testes de regras e serviços com dependências isoladas |
 | `src/tests/integration` | Testes HTTP via Supertest |
 | `database/schema.sql` | Tabelas, restrições e índices PostgreSQL |
-| `public` | Interface de dashboard, clientes e veículos |
+| `public` | Interface de dashboard, clientes, veículos e ordens de serviço |
 
 O fluxo principal é Route → Controller → Service → Repository. `CrudController` recebe o serviço no construtor. `CrudService` encapsula o repositório e as validações que cada entidade deve respeitar.
 
@@ -53,7 +53,7 @@ O fluxo principal é Route → Controller → Service → Repository. `CrudContr
 Use Node.js 24 LTS para executar a aplicação e os testes.
 
 ```bash
-git clone -b autoservice-parte-3 https://github.com/augustofortunato1012/APS_1_2026.git
+git clone -b autoservice-parte-4 https://github.com/augustofortunato1012/APS_1_2026.git
 cd APS_1_2026
 npm ci
 ```
@@ -64,7 +64,7 @@ Copie `.env.example` para `.env` e preencha as variáveis:
 | --- | --- |
 | `PORT` | Porta da aplicação, padrão `3000` |
 | `SUPABASE_URL` | URL do projeto Supabase |
-| `SUPABASE_KEY` | Chave usada somente pelo backend, com acesso às tabelas da aplicação |
+| `SUPABASE_KEY` | Chave secreta do projeto, usada somente pelo backend |
 
 No SQL Editor do seu projeto Supabase, execute [database/schema.sql](database/schema.sql). O script também pode ser aplicado sobre as tabelas de clientes e veículos da APS 1. Guarde a chave no `.env`, que é ignorado pelo Git.
 
@@ -155,4 +155,6 @@ Os testes unitários cobrem regras, normalização e falhas de repositório. Os 
 
 A versão verificada passou em **43 testes**. A cobertura foi **96,07% de linhas**, **93,90% de instruções**, **97,91% de funções** e **91,02% de ramificações**. O comando falha se qualquer métrica ficar abaixo de 60%. O relatório HTML é gerado em `coverage/index.html`. O [resumo exportado da execução](docs/coverage-summary.json) inclui a contagem por arquivo.
 
-Para conferir a persistência real, inicie com o Supabase configurado, crie uma ordem no Swagger, reinicie a aplicação e consulte o mesmo UUID. A validação automatizada local não acessa o banco externo.
+Para verificar a persistência real, aplique o SQL no Supabase, preencha o .env e execute `npm run test:supabase`. O teste cria um cliente, um veículo e uma ordem fictícios, consulta os mesmos registros em outro processo e verifica a exclusão em cascata. Rode esse teste em um projeto Supabase de desenvolvimento. Ele não faz parte da suíte padrão nem do cálculo de cobertura.
+
+O SQL habilita RLS nas três tabelas. O back-end acessa os dados com a chave secreta do projeto. Mantenha essa chave no .env local.

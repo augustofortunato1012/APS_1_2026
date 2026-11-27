@@ -1,3 +1,5 @@
+BEGIN;
+
 CREATE TABLE IF NOT EXISTS public.clients (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   name VARCHAR(120) NOT NULL,
@@ -34,3 +36,9 @@ CREATE TABLE IF NOT EXISTS public.service_orders (
 
 CREATE INDEX IF NOT EXISTS vehicles_client_id_idx ON public.vehicles(client_id);
 CREATE INDEX IF NOT EXISTS service_orders_vehicle_id_idx ON public.service_orders(vehicle_id);
+
+ALTER TABLE public.clients ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.vehicles ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.service_orders ENABLE ROW LEVEL SECURITY;
+
+COMMIT;
