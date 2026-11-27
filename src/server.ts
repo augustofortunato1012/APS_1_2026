@@ -1,11 +1,14 @@
-import app from './app.js';
+import app, { preview } from './app.js';
 import { config } from './config/env.js';
+
+if (preview) await (await import('./config/seedPreview.js')).seedPreview();
 
 const PORT = config.port;
 
-const server = app.listen(PORT, () => {
+const onListening = () => {
   console.log(`AutoService running on http://localhost:${PORT}`);
-});
+};
+const server = preview ? app.listen(PORT, '127.0.0.1', onListening) : app.listen(PORT, onListening);
 
 server.on('error', (error: NodeJS.ErrnoException) => {
   if (error.code === 'EADDRINUSE') {

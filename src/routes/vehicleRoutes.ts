@@ -1,12 +1,5 @@
-import { Router } from 'express';
 import { vehicleController } from '../controllers/vehicleController.js';
+import { crudRoutes } from './crudRoutes.js';
 
-const router = Router();
-
-router.get('/', vehicleController.listVehicles);
-router.get('/:id', vehicleController.getVehicle);
-router.post('/', vehicleController.createVehicle);
-router.put('/:id', vehicleController.updateVehicle);
-router.delete('/:id', vehicleController.deleteVehicle);
-
+const router = crudRoutes(vehicleController);
 export default router;

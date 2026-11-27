@@ -1,6 +1,8 @@
 let clients = [];
 let vehicles = [];
 let vehicleYearMinimums = {};
+let dataStatus = 'loading';
+let pendingRefresh;
 
 const state = {
   filter: '',
@@ -10,6 +12,7 @@ const state = {
 
 async function apiRequest(path, options = {}) {
   const response = await fetch(path, {
+    ...(!options.method && { signal: AbortSignal.timeout(5000) }),
     ...options,
     headers: {
       ...(options.body ? { 'Content-Type': 'application/json' } : {}),
@@ -185,67 +188,6 @@ function getRecentRecords(records, limit = 4) {
     .slice(0, limit);
 }
 
-function formatRelativeTime(value) {
-  const createdAt = new Date(value);
-  if (Number.isNaN(createdAt.getTime())) return '';
-
-  const elapsedMinutes = Math.max(0, Math.floor((Date.now() - createdAt.getTime()) / 60000));
-  if (elapsedMinutes < 1) return 'agora';
-  if (elapsedMinutes < 60) return `há ${elapsedMinutes} min`;
-
-  const elapsedHours = Math.floor(elapsedMinutes / 60);
-  if (elapsedHours < 24) return `há ${elapsedHours} h`;
-
-  const elapsedDays = Math.floor(elapsedHours / 24);
-  if (elapsedDays < 30) return `há ${elapsedDays} ${elapsedDays === 1 ? 'dia' : 'dias'}`;
-
-  const elapsedMonths = Math.floor(elapsedDays / 30);
-  if (elapsedMonths < 12) return `há ${elapsedMonths} ${elapsedMonths === 1 ? 'mês' : 'meses'}`;
-  const elapsedYears = Math.floor(elapsedMonths / 12);
-  return `há ${elapsedYears} ${elapsedYears === 1 ? 'ano' : 'anos'}`;
-}
-
-function getMonthlyChange(records) {
-  const now = new Date();
-  const thisMonth = records.filter((record) => {
-    const createdAt = new Date(record.created_at);
-    return createdAt.getFullYear() === now.getFullYear() && createdAt.getMonth() === now.getMonth();
-  }).length;
-  const previousMonthDate = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-  const previousMonth = records.filter((record) => {
-    const createdAt = new Date(record.created_at);
-    return createdAt.getFullYear() === previousMonthDate.getFullYear()
-      && createdAt.getMonth() === previousMonthDate.getMonth();
-  }).length;
-
-  if (previousMonth === 0) {
-    return thisMonth > 0 ? `Novos este mês: ${thisMonth}` : '0% este mês';
-  }
-
-  const change = Math.round(((thisMonth - previousMonth) / previousMonth) * 100);
-  return `${change > 0 ? '+' : ''}${change}% este mês`;
-}
-
-function getLastSevenDays() {
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-
-  return Array.from({ length: 7 }, (_, index) => {
-    const date = new Date(today);
-    date.setDate(today.getDate() - 6 + index);
-    const countCreatedOnDay = (records) => records.filter((record) => {
-      const createdAt = new Date(record.created_at);
-      return !Number.isNaN(createdAt.getTime()) && createdAt.toDateString() === date.toDateString();
-    }).length;
-
-    return {
-      date,
-      clients: countCreatedOnDay(clients),
-      vehicles: countCreatedOnDay(vehicles),
-    };
-  });
-}
-
 function formatDate(dateString) {
   return new Date(dateString).toLocaleDateString('pt-BR', {
     day: '2-digit',
@@ -287,15 +229,10 @@ function renderHeader(route) {
   document.getElementById('page-title').textContent = titleInfo[0];
   document.getElementById('page-subtitle').textContent = titleInfo[1];
   document.title = `${titleInfo[0]} · AutoService`;
-  document.querySelectorAll('.nav-item').forEach((button) => {
-    button.classList.toggle('selected', button.dataset.route === route);
+  document.querySelectorAll('.nav-item').forEach((link) => {
+    if (link.dataset.route === route) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
   });
-}
-
-function closeSidebar() {
-  document.body.classList.remove('menu-open');
-  const toggle = document.querySelector('.menu-toggle');
-  if (toggle) toggle.setAttribute('aria-expanded', 'false');
 }
 
 function showToast(message, type = 'success') {
@@ -311,137 +248,59 @@ function showToast(message, type = 'success') {
 }
 
 function renderDashboard() {
-  const activeClients = clients.filter((client) => client.active === true).length;
-  const activeVehicles = vehicles.filter((vehicle) => vehicle.active === true).length;
-  const clientActivePercent = clients.length ? Math.round((activeClients / clients.length) * 100) : 0;
-  const vehicleActivePercent = vehicles.length ? Math.round((activeVehicles / vehicles.length) * 100) : 0;
-  const recentClients = getRecentRecords(clients);
-  const recentVehicles = getRecentRecords(vehicles);
-  const dailyRegistrations = getLastSevenDays();
-  const maxDailyRegistrations = Math.max(1, ...dailyRegistrations.flatMap((day) => [day.clients, day.vehicles]));
-  const hasRecentRegistrations = dailyRegistrations.some((day) => day.clients || day.vehicles);
+  const available = dataStatus === 'ready';
+  const activeClients = clients.filter((client) => client.active).length;
+  const activeVehicles = vehicles.filter((vehicle) => vehicle.active).length;
   const inactiveVehicles = vehicles.length - activeVehicles;
-  const vehicleActivePercentOfChart = vehicles.length ? (activeVehicles / vehicles.length) * 100 : 0;
+  const activeVehicleShare = vehicles.length ? Math.round(activeVehicles * 100 / vehicles.length) : 0;
+  const metrics = [
+    ['Clientes cadastrados', clients.length, '#/clients'],
+    ['Clientes ativos', activeClients, '#/clients'],
+    ['Veículos cadastrados', vehicles.length, '#/vehicles'],
+    ['Veículos ativos', activeVehicles, '#/vehicles'],
+  ];
+  const recentClients = getRecentRecords(clients, 3);
+  const recentVehicles = getRecentRecords(vehicles, 3);
 
-  const markup = `
-    <section class="stats-grid">
-      <article class="stat-card">
-        <div class="card-head"><span>Clientes</span><span class="card-icon">${icon('users')}</span></div>
-        <strong>${clients.length}</strong>
-        <small>${getMonthlyChange(clients)}</small>
-      </article>
-      <article class="stat-card">
-        <div class="card-head"><span>Veículos</span><span class="card-icon">${icon('car')}</span></div>
-        <strong>${vehicles.length}</strong>
-        <small>${getMonthlyChange(vehicles)}</small>
-      </article>
-      <article class="stat-card success">
-        <div class="card-head"><span>Clientes Ativos</span><span class="card-icon">${icon('users')}</span></div>
-        <strong>${activeClients}</strong>
-        <small>${clientActivePercent}% do total</small>
-      </article>
-      <article class="stat-card success">
-        <div class="card-head"><span>Veículos Ativos</span><span class="card-icon">${icon('car')}</span></div>
-        <strong>${activeVehicles}</strong>
-        <small>${vehicleActivePercent}% do total</small>
-      </article>
+  document.getElementById('content').innerHTML = `
+    <section class="overview-grid metrics-grid" aria-label="Resumo da oficina">
+      ${metrics.map(([label, count, href]) => `
+        <a class="stat-card" href="${href}">
+          <div class="card-head">${label}</div>
+          <strong>${available ? count : '—'}</strong>
+        </a>
+      `).join('')}
     </section>
-
-    <section class="dashboard-panels">
-      <article class="panel">
-        <div class="panel-header">
-          <h3>Cadastros nos últimos 7 dias</h3>
-          <div class="legend-inline">
-            <span><i class="series blue"></i>Clientes</span>
-            <span><i class="series dark"></i>Veículos</span>
-          </div>
-        </div>
-        <div class="bar-chart">
-          ${dailyRegistrations.map((day) => {
-            const weekday = day.date.toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', '');
-            const dateLabel = day.date.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
-            const clientHeight = day.clients ? Math.max(8, (day.clients / maxDailyRegistrations) * 100) : 0;
-            const vehicleHeight = day.vehicles ? Math.max(8, (day.vehicles / maxDailyRegistrations) * 100) : 0;
-            return `
-            <div class="chart-day">
-              <div class="bars">
-                <span class="bar blue" style="height:${clientHeight}%" title="${day.clients} cliente(s)"></span>
-                <span class="bar dark" style="height:${vehicleHeight}%" title="${day.vehicles} veículo(s)"></span>
-              </div>
-              <label><span>${weekday}</span><small>${dateLabel}</small></label>
+    ${available ? `
+      <section class="overview-grid overview-detail">
+        <article class="panel fleet-panel">
+          <div class="panel-header"><h2>Status dos veículos</h2></div>
+          ${vehicles.length ? `
+            <div class="fleet-summary">
+              <p class="fleet-share"><strong>${activeVehicleShare}%</strong> ativos</p>
+              <div class="fleet-track" aria-hidden="true"><span style="width:${activeVehicleShare}%"></span></div>
+              <ul class="fleet-counts">
+                <li><span><i class="dot success"></i>Ativos</span><strong>${activeVehicles}</strong></li>
+                <li><span><i class="dot"></i>Inativos</span><strong>${inactiveVehicles}</strong></li>
+              </ul>
             </div>
-          `;
-          }).join('')}
-        </div>
-        ${hasRecentRegistrations ? '' : '<p class="chart-empty">Nenhum cadastro nos últimos 7 dias.</p>'}
-      </article>
-
-      <article class="panel donut-panel">
-        <div class="panel-header">
-          <h3>Status dos veículos</h3>
-        </div>
-        ${vehicles.length ? `
-          <div class="donut-wrap">
-            <div class="donut-chart" style="background: conic-gradient(var(--primary) 0 ${vehicleActivePercentOfChart}%, #dfe9f7 ${vehicleActivePercentOfChart}% 100%)">
-              <div class="donut-inner">
-                <strong>${vehicles.length}</strong>
-                <span>Veículos</span>
-              </div>
-            </div>
-          </div>
-          <ul class="status-list">
-            <li><span><span class="dot success"></span>Ativos</span><strong>${activeVehicles}</strong></li>
-            <li><span><span class="dot danger"></span>Inativos</span><strong>${inactiveVehicles}</strong></li>
+          ` : '<p class="fleet-empty">Nenhum veículo cadastrado.</p>'}
+        </article>
+        <article class="panel">
+          <div class="panel-header"><h2>Clientes recentes</h2><a class="text-link" href="#/clients">Ver clientes</a></div>
+          <ul class="overview-list">
+            ${recentClients.map((client) => `<li><a href="#/clients/${client.id}">${escapeHtml(client.name)}</a><time>${formatDate(client.created_at)}</time></li>`).join('') || '<li>Nenhum cliente cadastrado.</li>'}
           </ul>
-        ` : '<div class="empty-state"><h3>Nenhum veículo cadastrado.</h3><p>Os indicadores aparecerão após o primeiro cadastro.</p></div>'}
-      </article>
-    </section>
-
-    <section class="content-grid">
-      <article class="panel list-panel">
-        <div class="panel-header">
-          <h3>Clientes recentes</h3>
-          <a class="text-link" href="#/clients">Ver todos ${icon('arrowRight')}</a>
-        </div>
-        <div class="mini-list">
-          ${recentClients.length ? recentClients.map((client) => {
-            const initials = client.name.split(' ').map((part) => part[0]).slice(0,2).join('').toUpperCase();
-            return `
-              <div class="mini-list-item">
-                <div class="avatar">${initials}</div>
-                <div class="mini-text">
-                  <strong>${escapeHtml(client.name)}</strong>
-                  <a href="mailto:${escapeHtml(client.email)}">${escapeHtml(client.email)}</a>
-                  <span>${formatRelativeTime(client.created_at)}</span>
-                </div>
-              </div>
-          `;
-          }).join('') : '<div class="empty-state"><h3>Nenhum cliente cadastrado.</h3></div>'}
-        </div>
-      </article>
-
-      <article class="panel list-panel">
-        <div class="panel-header">
-          <h3>Veículos recentes</h3>
-          <a class="text-link" href="#/vehicles">Ver todos ${icon('arrowRight')}</a>
-        </div>
-        <div class="mini-list">
-          ${recentVehicles.length ? recentVehicles.map((vehicle) => `
-            <div class="mini-list-item">
-              <div class="mini-car">${icon('car')}</div>
-              <div class="mini-text">
-                <strong>${escapeHtml(vehicle.model)}</strong>
-                <span>${escapeHtml(vehicle.license_plate)}</span>
-                <small>${formatRelativeTime(vehicle.created_at)}</small>
-              </div>
-            </div>
-          `).join('') : '<div class="empty-state"><h3>Nenhum veículo cadastrado.</h3></div>'}
-        </div>
-      </article>
-    </section>
+        </article>
+        <article class="panel">
+          <div class="panel-header"><h2>Veículos recentes</h2><a class="text-link" href="#/vehicles">Ver veículos</a></div>
+          <ul class="overview-list">
+            ${recentVehicles.map((vehicle) => `<li><a href="#/vehicles/${vehicle.id}">${escapeHtml(vehicle.brand)} ${escapeHtml(vehicle.model)}</a><span>${vehicle.year} · ${escapeHtml(vehicle.license_plate)}</span></li>`).join('') || '<li>Nenhum veículo cadastrado.</li>'}
+          </ul>
+        </article>
+      </section>
+    ` : ''}
   `;
-
-  document.getElementById('content').innerHTML = markup;
 }
 
 function buildListPage(type) {
@@ -466,9 +325,11 @@ function buildListPage(type) {
   const start = (state.currentPage - 1) * state.pageSize;
   const currentItems = filtered.slice(start, start + state.pageSize);
 
-  const title = type === 'clients' ? 'Clientes' : 'Veículos';
+  const title = type === 'clients' ? 'Cadastro de clientes' : 'Cadastro de veículos';
   const buttonLabel = type === 'clients' ? 'Novo Cliente' : 'Novo Veículo';
-  const emptyMessage = list.length === 0
+  const emptyMessage = dataStatus === 'loading' || dataStatus === 'offline'
+    ? 'Dados indisponíveis no momento.'
+    : list.length === 0
     ? `Nenhum ${type === 'clients' ? 'cliente' : 'veículo'} cadastrado.`
     : 'Nenhum registro encontrado.';
 
@@ -501,7 +362,6 @@ function buildListPage(type) {
           <tr>
             <td>
               <div class="vehicle-cell">
-                <div class="mini-car">${icon('car')}</div>
                 <div>
                   <strong>${escapeHtml(vehicle.model)}</strong>
                 </div>
@@ -527,7 +387,6 @@ function buildListPage(type) {
     <section class="page-header">
       <div>
         <h2>${title}</h2>
-        <p>${type === 'clients' ? 'Gerencie os clientes cadastrados na oficina.' : 'Gerencie os veículos cadastrados na oficina.'}</p>
       </div>
       <button type="button" class="button primary" data-action="create" data-entity="${type}">${icon('plus')} ${buttonLabel}</button>
     </section>
@@ -536,7 +395,7 @@ function buildListPage(type) {
       <div class="list-toolbar">
         <label class="search-field">
           <span>${icon('search')}</span>
-          <input id="search" type="search" placeholder="${type === 'clients' ? 'Pesquisar cliente...' : 'Pesquisar por marca, modelo ou placa...'}" value="${escapeHtml(state.filter)}" />
+          <input id="search" type="search" aria-label="Pesquisar registros" placeholder="${type === 'clients' ? 'Pesquisar cliente...' : 'Pesquisar por marca, modelo ou placa...'}" value="${escapeHtml(state.filter)}" />
         </label>
       </div>
       <div class="table-wrap">
@@ -547,7 +406,7 @@ function buildListPage(type) {
             </tr>
           </thead>
           <tbody>
-            ${tableRows || `<tr><td colspan="7"><div class="empty-state"><h3>${emptyMessage}</h3><p>${list.length === 0 ? 'Cadastre o primeiro registro para começar.' : 'Atualize a busca para continuar.'}</p></div></td></tr>`}
+            ${tableRows || `<tr><td colspan="7"><div class="empty-state"><h3>${emptyMessage}</h3><p>${dataStatus === 'loading' || dataStatus === 'offline' ? '' : list.length === 0 ? 'Cadastre o primeiro registro para começar.' : 'Atualize a busca para continuar.'}</p></div></td></tr>`}
           </tbody>
         </table>
       </div>
@@ -659,7 +518,6 @@ function renderVehicleDetail(vehicleId) {
     <section class="detail-layout">
       <article class="panel detail-panel">
         <div class="detail-top">
-          <div class="vehicle-illustration">${icon('car')}</div>
           <div class="detail-title-group">
             <span class="eyebrow">Veículo</span>
             <h3>${escapeHtml(vehicle.model)}</h3>
@@ -1060,7 +918,16 @@ function handleActionClick(event) {
 function render() {
   const { route, detailId } = getRouteData();
   renderHeader(route);
-  closeSidebar();
+  document.getElementById('app').dataset.route = route;
+
+  const indicator = document.querySelector('.system-indicator');
+  indicator.dataset.status = dataStatus;
+  document.getElementById('data-status').textContent = {
+    loading: 'Conectando', offline: 'Sem conexão', ready: 'Conectado',
+  }[dataStatus];
+  const notice = document.getElementById('data-notice');
+  notice.hidden = dataStatus !== 'offline';
+  notice.innerHTML = '<span>Banco de dados indisponível.</span><button type="button" id="retry-data">Tentar novamente</button>';
 
   if (route === 'dashboard') {
     renderDashboard();
@@ -1090,39 +957,50 @@ function render() {
   document.getElementById('content').innerHTML = '<div class="empty-state"><h3>Página não encontrada.</h3><p>Use o menu para continuar.</p></div>';
 }
 
-async function refreshDashboard() {
-  try {
-    await loadData();
-  } catch (error) {
-    showToast(error instanceof Error ? error.message : 'Não foi possível atualizar o Dashboard.', 'error');
-  }
-  render();
+function refreshDashboard() {
+  if (pendingRefresh) return;
+  pendingRefresh = loadData()
+    .then(() => { dataStatus = 'ready'; })
+    .catch(() => { dataStatus = 'offline'; })
+    .finally(() => {
+      pendingRefresh = undefined;
+      render();
+    });
 }
 
+const menuToggle = document.querySelector('.menu-toggle');
+
+function setMenu(open) {
+  document.body.classList.toggle('menu-open', open);
+  menuToggle.setAttribute('aria-expanded', String(open));
+}
+
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && document.body.classList.contains('menu-open')) {
+    setMenu(false);
+    menuToggle.focus();
+  }
+});
+
 document.addEventListener('click', (event) => {
-  const nav = event.target.closest('.nav-item');
-  if (nav) {
-    const route = nav.dataset.route;
-    if (route === 'dashboard') {
-      if (getRouteData().route === 'dashboard') refreshDashboard();
-      else window.location.hash = '#/dashboard';
-    }
-    if (route === 'clients') window.location.hash = '#/clients';
-    if (route === 'vehicles') window.location.hash = '#/vehicles';
+  if (event.target.closest('.menu-toggle')) {
+    setMenu(menuToggle.getAttribute('aria-expanded') !== 'true');
     return;
   }
-
-  const closeButton = event.target.closest('.sidebar-overlay');
-  if (closeButton) {
-    closeSidebar();
+  if (event.target.closest('.sidebar-overlay')) {
+    setMenu(false);
+    menuToggle.focus();
     return;
   }
+  if (event.target.closest('.nav-item') && document.body.classList.contains('menu-open')) {
+    setMenu(false);
+    document.getElementById('content').focus();
+  }
 
-  const menuToggle = event.target.closest('.menu-toggle');
-  if (menuToggle) {
-    document.body.classList.toggle('menu-open');
-    const expanded = document.body.classList.contains('menu-open');
-    menuToggle.setAttribute('aria-expanded', String(expanded));
+  if (event.target.closest('#retry-data')) {
+    dataStatus = 'loading';
+    render();
+    refreshDashboard();
     return;
   }
 
@@ -1130,18 +1008,14 @@ document.addEventListener('click', (event) => {
 });
 
 window.addEventListener('hashchange', () => {
-  if (getRouteData().route === 'dashboard') refreshDashboard();
-  else render();
-});
-window.addEventListener('load', async () => {
-  try {
-    const [catalog] = await Promise.all([
-      apiRequest('/data/vehicleYearMinimums.json'),
-      loadData(),
-    ]);
-    vehicleYearMinimums = catalog && typeof catalog === 'object' ? catalog : {};
-  } catch (error) {
-    showToast(error instanceof Error ? error.message : 'Não foi possível carregar os dados da API.', 'error');
-  }
+  setMenu(false);
+  state.filter = '';
+  state.currentPage = 1;
   render();
 });
+
+render();
+refreshDashboard();
+apiRequest('/data/vehicleYearMinimums.json')
+  .then((catalog) => { vehicleYearMinimums = catalog; })
+  .catch(() => showToast('Não foi possível carregar o catálogo de veículos.', 'error'));

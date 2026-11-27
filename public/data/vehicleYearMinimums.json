@@ -29,7 +29,13 @@
     "Tracker": null,
     "Spin": null,
     "Montana": null,
-    "S10": null
+    "S10": null,
+    "Equinox": null,
+    "Equinox EV": 2024,
+    "Blazer EV": null,
+    "Trailblazer": null,
+    "Silverado": null,
+    "Captiva EV": null
   },
   "Citroën": {
     "C3": null,
@@ -44,7 +50,11 @@
     "Mobi": null,
     "Pulse": null,
     "Strada": null,
-    "Toro": null
+    "Toro": null,
+    "Fiorino": null,
+    "Scudo": null,
+    "Ducato": null,
+    "Titano": null
   },
   "Ford": {
     "Bronco Sport": null,
@@ -110,7 +120,10 @@
     "Duster": null,
     "Kwid": null,
     "Oroch": null,
-    "Stepway": null
+    "Stepway": null,
+    "Kardian": null,
+    "Kangoo": null,
+    "Master": null
   },
   "Toyota": {
     "Corolla": 1966,
@@ -126,7 +139,11 @@
     "T-Cross": null,
     "Nivus": null,
     "Taos": null,
-    "Tiguan": null
+    "Tiguan": null,
+    "Saveiro": null,
+    "Amarok": null,
+    "Tera": null,
+    "Jetta": null
   },
   "Volvo": {
     "EX30": null,

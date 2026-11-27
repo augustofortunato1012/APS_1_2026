@@ -1,13 +1,6 @@
-import { Router } from 'express';
-import { clientController } from '../controllers/clientController.js';
+import { clientController, listClientVehicles } from '../controllers/clientController.js';
+import { crudRoutes } from './crudRoutes.js';
 
-const router = Router();
-
-router.get('/', clientController.listClients);
-router.get('/:id', clientController.getClient);
-router.get('/:id/vehicles', clientController.getClientVehicles);
-router.post('/', clientController.createClient);
-router.put('/:id', clientController.updateClient);
-router.delete('/:id', clientController.deleteClient);
-
+const router = crudRoutes(clientController);
+router.get('/:id/vehicles', listClientVehicles);
 export default router;
